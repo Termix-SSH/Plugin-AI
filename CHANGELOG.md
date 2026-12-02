@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.5
+
+### Changed
+
+- The assistant's Termix CLI is 1.4.0
+
+### Fixed
+
+- Updated minimatch, glob and the plugin SDK for security advisories
+
 ## 1.4.4
 
 ### Fixed
