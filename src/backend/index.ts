@@ -126,7 +126,7 @@ export async function activate(ctx: PluginContext) {
         .prune(Date.now(), Math.min(365, Math.max(7, days)))
         .catch(() => ctx.log.warn("Exposure retention failed"));
     },
-    { id: "exposure-prune" },
+    { id: "exposure-prune", runNow: true },
   );
   ctx.disposables.add(() => exposure.close());
   registerAssetRoutes(router, ctx, assetRepository, assets, annotation);
