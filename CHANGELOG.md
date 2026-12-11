@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.6
+
+### Fixed
+
+- Exposure history cleanup runs when AI starts so daily restarts do not skip it
+
 ## 1.4.5
 
 ### Changed
