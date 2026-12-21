@@ -1,3 +1,4 @@
+import { PlanSettings } from "./PlanSettings";
 import { getErrorMessage } from "./errors";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "@termix-ssh/plugin-sdk/frontend";
@@ -51,6 +52,12 @@ const PROVIDER_TYPES: Array<{
     labelKey: "ai.providerAnthropic",
     needsBaseUrl: false,
     needsApiKey: true,
+  },
+  {
+    value: "chatgpt",
+    labelKey: "plan.provider",
+    needsBaseUrl: false,
+    needsApiKey: false,
   },
   {
     value: "openai",
@@ -763,7 +770,7 @@ export function AiProviderSettings({
 
   // Detect as soon as the provider has enough detail to be reachable.
   useEffect(() => {
-    if (!adding) return;
+    if (!adding || providerType === "chatgpt") return;
     const ready = spec.needsApiKey ? apiKey.trim().length > 0 : true;
     if (!ready) return;
     const timer = setTimeout(() => void detectModels(), 400);
@@ -782,9 +789,11 @@ export function AiProviderSettings({
       const created = await createAiProvider({
         providerType,
         label: label.trim(),
-        baseUrl: baseUrl.trim() || null,
-        apiKey: apiKey.trim() || null,
-        defaultModel: defaultModel.trim() || null,
+        ...(providerType !== "chatgpt" && {
+          baseUrl: baseUrl.trim() || null,
+          apiKey: apiKey.trim() || null,
+          defaultModel: defaultModel.trim() || null,
+        }),
         ...(advanced && { advanced }),
       });
       setAdding(false);
@@ -808,7 +817,8 @@ export function AiProviderSettings({
     });
     if (!ok) return;
     try {
-      await deleteAiProvider(id);
+      if ((await deleteAiProvider(id))?.revoked === false)
+        toast.error(t("plan.revocation"));
       onChanged();
     } catch (error) {
       toast.error(getErrorMessage(error, t("ai.providerDeleteFailed")));
@@ -823,7 +833,14 @@ export function AiProviderSettings({
   return (
     <div className="flex flex-col">
       {providers.map((provider) =>
-        editingId === provider.id ? (
+        provider.providerType === "chatgpt" ? (
+          <PlanSettings
+            key={provider.id}
+            provider={provider}
+            onDelete={() => void handleDelete(provider.id, provider.label)}
+            onChanged={() => onChanged(provider.id)}
+          />
+        ) : editingId === provider.id ? (
           <AiProviderEditForm
             key={provider.id}
             provider={provider}
@@ -952,21 +969,25 @@ export function AiProviderSettings({
             </div>
           )}
 
-          <ModelField
-            id="ai-provider-new-model"
-            models={models}
-            value={defaultModel}
-            custom={customModel}
-            detecting={detecting}
-            warning={detectWarning}
-            warningTone="muted"
-            onChange={setDefaultModel}
-            onCustom={() => {
-              setCustomModel(true);
-              setDefaultModel("");
-            }}
-            onRefresh={() => void detectModels()}
-          />
+          {providerType === "chatgpt" ? (
+            <p className="text-xs">{t("plan.add")}</p>
+          ) : (
+            <ModelField
+              id="ai-provider-new-model"
+              models={models}
+              value={defaultModel}
+              custom={customModel}
+              detecting={detecting}
+              warning={detectWarning}
+              warningTone="muted"
+              onChange={setDefaultModel}
+              onCustom={() => {
+                setCustomModel(true);
+                setDefaultModel("");
+              }}
+              onRefresh={() => void detectModels()}
+            />
+          )}
 
           {hasAdvanced(providerType) && (
             <AdvancedSection

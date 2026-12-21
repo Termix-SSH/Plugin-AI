@@ -1,4 +1,5 @@
 import { applySummary } from "./compaction.js";
+import type { AiProposalRecord } from "./repository.js";
 import type { ChatMessage, ToolCall } from "./providers/types.js";
 
 export interface StoredMessage {
@@ -72,7 +73,30 @@ export function toStoredMessage(message: ChatMessage): StoredMessage {
  * filled in as interrupted. Tool rows that answer nothing are dropped. A
  * summary row replaces what came before it, as it did when it was made.
  */
-export function toChatHistory(rows: StoredMessage[]): ChatMessage[] {
+export function toChatHistory(
+  rows: StoredMessage[],
+  proposals?: AiProposalRecord[],
+): ChatMessage[] {
+  // A later message can acknowledge the user's decision without sending
+  // command output or initiating a new model call when the card is resolved.
+  const decisions = new Map(proposals?.map((p) => [p.id, p]));
+  function toolContent(text: string, name: string) {
+    if (name?.startsWith("propose_") && decisions.size) {
+      try {
+        const result = JSON.parse(text);
+        const decision = decisions.get(result?.proposalId);
+        if (
+          decision?.kind === name &&
+          decision.status !== "pending" &&
+          result.status === "awaiting_user_approval"
+        )
+          return JSON.stringify({ ...result, status: decision.status });
+      } catch {
+        /* A clipped result still belongs in the conversation. */
+      }
+    }
+    return text;
+  }
   let history: ChatMessage[] = [];
   let open: ToolCall[] = [];
 
@@ -96,7 +120,7 @@ export function toChatHistory(rows: StoredMessage[]): ChatMessage[] {
       const [call] = open.splice(index, 1);
       history.push({
         role: "tool",
-        content: row.content,
+        content: toolContent(row.content, call.name),
         toolCallId: call.id,
         toolName: call.name,
       });

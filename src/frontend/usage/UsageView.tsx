@@ -4,6 +4,7 @@ import { BarSeries, MiniStat, Segmented } from "@termix-ssh/plugin-sdk/ui";
 import { getAiUsage, type UsageSummary, type UsageTotals } from "../ai-api";
 import { aiApp } from "../app-ref";
 import { getErrorMessage } from "../errors";
+import { ManageUsage } from "../ManageUsage";
 import { formatTokens } from "./format";
 
 /** Days shown in the per-day list; the totals cover all 30. */
@@ -153,6 +154,11 @@ export function UsageView({ className = "" }: { className?: string }) {
               value={formatTokens(usage.month.totalTokens)}
             />
           </div>
+          {scope === "me" && (
+            <span className="text-xs">
+              ChatGPT · <ManageUsage />
+            </span>
+          )}
           {usage.month.calls === 0 ? (
             <p className="text-xs text-muted-foreground">{t("usage.empty")}</p>
           ) : (

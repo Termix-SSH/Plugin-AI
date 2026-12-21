@@ -1,3 +1,4 @@
+import { planAdapter } from "../chatgpt/adapter.js";
 import { anthropicAdapter } from "./anthropic.js";
 import { geminiAdapter } from "./gemini.js";
 import { ollamaAdapter } from "./ollama.js";
@@ -14,6 +15,7 @@ import {
  * they differ only in base URL.
  */
 const ADAPTERS: Record<AiProviderType, ProviderAdapter> = {
+  chatgpt: planAdapter,
   ollama: ollamaAdapter,
   anthropic: anthropicAdapter,
   openai: openAiAdapter,
@@ -49,6 +51,7 @@ export const REQUIRES_API_KEY: AiProviderType[] = [
  * point rather than a restriction.
  */
 export const FALLBACK_MODELS: Record<AiProviderType, string[]> = {
+  chatgpt: [],
   ollama: [
     "llama3.2",
     "llama3.1",

@@ -130,7 +130,7 @@ export const proposals = adoptLegacyTable(
       kind: varchar().notNull(),
       summary: text(),
       payload: text().notNull().default("{}"),
-      // pending | applied | rejected | expired
+      // pending | applying | applied | failed | rejected | expired
       status: varchar(32).notNull().default("pending"),
       appliedAt: text(),
       resultSummary: text(),

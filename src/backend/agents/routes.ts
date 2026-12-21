@@ -296,7 +296,7 @@ export function registerAgentRoutes(
             s.providerId,
             s.userId,
           );
-          if (!current?.enabled) {
+          if (!current?.enabled || !compatible(s.agent, current.providerType)) {
             res.writeHead(403).end();
             return;
           }

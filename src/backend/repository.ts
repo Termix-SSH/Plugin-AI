@@ -286,7 +286,13 @@ export async function createAiRepository(
     ): Promise<AiProviderWithSecret | null> {
       const row = await repo.findProvider(id, userId);
       if (!row) return null;
-      return { ...row, apiKey: await secrets.get(providerSecretKey(id)) };
+      return {
+        ...row,
+        apiKey:
+          row.providerType === "chatgpt"
+            ? null
+            : await secrets.get(providerSecretKey(id)),
+      };
     },
 
     async createProvider(
@@ -642,18 +648,15 @@ export async function createAiRepository(
       return created;
     },
 
-    /** Only moves a pending proposal. False when it was not pending. */
+    /** Claim the row before acting so concurrent approvals cannot both run. */
     async setProposalStatus(
       id: number,
       userId: string,
-      status: "applied" | "rejected" | "expired",
+      status: "applying" | "applied" | "rejected" | "expired" | "failed",
       resultSummary?: string | null,
+      from: "pending" | "applying" = "pending",
     ): Promise<boolean> {
-      const existing = await repo.findProposal(id, userId);
-      if (!existing || existing.status !== "pending") return false;
-      await (
-        await client()
-      )
+      const update = (await client())
         .update(proposals)
         .set({
           status,
@@ -664,9 +667,17 @@ export async function createAiRepository(
           and(
             eq(proposals.id, id),
             eq(proposals.userId, userId),
-            eq(proposals.status, "pending"),
+            eq(proposals.status, from),
           ),
         );
+      if (db.dialect === "mysql") {
+        const result = await update;
+        const header = Array.isArray(result) ? result[0] : result;
+        if (header?.affectedRows !== 1) return false;
+      } else {
+        const rows = await update.returning({ id: proposals.id });
+        if (rows.length !== 1) return false;
+      }
       await db.persist();
       return true;
     },

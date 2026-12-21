@@ -127,11 +127,18 @@ export async function resolveProvider(
   const candidates = (await repository.listProviders(userId)).filter(
     (provider) => provider.enabled,
   );
+  if (
+    candidates.some(
+      (p) => p.id === preferred.providerId && p.providerType === "chatgpt",
+    )
+  )
+    return null;
   const ordered = [
     ...candidates.filter((provider) => provider.id === preferred.providerId),
     ...candidates.filter((provider) => provider.id !== preferred.providerId),
   ];
   for (const candidate of ordered) {
+    if (candidate.providerType === "chatgpt") continue;
     const model =
       (candidate.id === preferred.providerId && preferred.model) ||
       candidate.defaultModel;
@@ -140,7 +147,8 @@ export async function resolveProvider(
       candidate.id,
       userId,
     );
-    if (provider) return { provider, model };
+    if (provider && provider.providerType !== "chatgpt")
+      return { provider, model };
   }
   return null;
 }

@@ -14,6 +14,7 @@ import {
   setAiOptIn,
   stopAssistantConversation,
   type AiMessage,
+  type AiProposal,
   type AiProvider,
   type AssistantConversation,
   type ContextUse,
@@ -30,10 +31,9 @@ import {
 import { readEvents } from "../use-ai-stream";
 
 /**
- * The one assistant behind the floating panel and the AI tab. Runs go on on
- * the server whatever the browser does; this only watches them. It lives
- * outside React, so closing the panel or the tab keeps the stream here, and
- * after a reload it joins the run of the conversation the user left open.
+ * The floating panel and AI tab share this store. Closing either view
+ * keeps the stream here. On reload the store joins any surviving run.
+ * ChatGPT turns stop when the initiating connection closes.
  */
 
 export type { ClientAction, PageContext };
@@ -45,6 +45,7 @@ export interface AssistantState {
   drawer: boolean;
   conversationId: number | null;
   history: AssistantEntry[];
+  proposals: AiProposal[];
   streaming: boolean;
   /** The run in progress, in the order its frames arrived. */
   live: AssistantEntry[];
@@ -70,6 +71,7 @@ const INITIAL: AssistantState = {
   drawer: false,
   conversationId: null,
   history: [],
+  proposals: [],
   streaming: false,
   live: [],
   error: null,
@@ -95,6 +97,7 @@ let clientActionHandler: ((action: ClientAction) => void) | null = null;
 let userKey: string | null = null;
 /** Stop was asked for before the run's conversation was known. */
 let stopRequested = false;
+let selectionRequired = false;
 
 const conversationKey = (user: string) =>
   `termix-ai:assistant-conversation:${user}`;
@@ -142,19 +145,24 @@ function subscribe(listener: () => void) {
 }
 
 async function loadProviders() {
-  const providers = await getAiProviders().catch(() => []);
-  const known = (id: number | null) =>
-    id !== null && providers.some((entry) => entry.id === id);
-  const current = state.providerId;
+  const list = await getAiProviders().catch(() => null);
+  if (!list) return;
+  const providers = list.filter((provider) => provider.enabled);
+  // A plan needs an explicit choice each session. If the selection goes
+  // away, leave the picker empty instead of changing the billing path.
+  const current = state.providers.find((p) => p.id === state.providerId);
   const saved = rememberedProvider();
-  set({
-    providers,
-    providerId: known(current)
-      ? current
-      : known(saved)
-        ? saved
-        : (providers[0]?.id ?? null),
-  });
+  const selected = current
+    ? providers.find(
+        (p) => p.id === current.id && p.providerType === current.providerType,
+      )
+    : !selectionRequired &&
+      providers.find(
+        (p) =>
+          p.providerType !== "chatgpt" && (saved === null || p.id === saved),
+      );
+  if (current && !selected) selectionRequired = true;
+  set({ providers, providerId: selected ? selected.id : null });
 }
 
 const reloadProviders = () => void loadProviders();
@@ -236,6 +244,13 @@ function applyFrame(event: any, run: number) {
         ),
       });
       break;
+    case "proposal":
+      // Replaying the start of a run must not reopen an already resolved card.
+      if (state.proposals.some((p) => p.id === event.proposal.id)) break;
+      set({
+        proposals: [...state.proposals, event.proposal],
+      });
+      break;
     case "usage":
       set({
         context: {
@@ -303,10 +318,15 @@ function beforeRun(messages: AiMessage[]): AiMessage[] {
 
 /** Shows a stored conversation, and joins its run when one is going on. */
 async function show(id: number, join = true) {
-  const { conversation, messages } = await getAssistantConversation(id);
+  const {
+    conversation,
+    messages,
+    proposals = [],
+  } = await getAssistantConversation(id);
   const running = join && conversation.running;
   set({
     conversationId: conversation.id,
+    proposals,
     history: storedHistory(running ? beforeRun(messages) : messages),
     targets: conversation.targets,
     context: conversation.context,
@@ -351,7 +371,21 @@ export const assistant = {
   setHostShell(hostShell: boolean) {
     set({ hostShell });
   },
+  resolveProposal(
+    id: number,
+    status: "applied" | "failed" | "rejected",
+    resultSummary?: string,
+  ) {
+    set({
+      proposals: state.proposals.map((p) =>
+        p.id === id
+          ? { ...p, status, resultSummary: resultSummary ?? null }
+          : p,
+      ),
+    });
+  },
   setProvider(providerId: number) {
+    selectionRequired = false;
     set({ providerId });
     try {
       localStorage.setItem(providerKey(userKey), String(providerId));
@@ -366,11 +400,18 @@ export const assistant = {
   },
 
   loadConversations,
+  loadProviders,
   loadTodayUsage,
 
   newConversation() {
     if (state.streaming) return;
-    set({ conversationId: null, history: [], error: null, context: null });
+    set({
+      conversationId: null,
+      proposals: [],
+      history: [],
+      error: null,
+      context: null,
+    });
   },
 
   /**
@@ -445,12 +486,14 @@ export const assistant = {
       live: [],
       error: null,
     });
+    const subscription = usesPlan(state);
     const body = JSON.stringify({
+      ...(subscription ? { useChatGPTPlan: true } : {}),
       message: text,
       providerId: state.providerId,
       conversationId: state.conversationId ?? undefined,
       // The server refuses targets from a user without a shell on hosts.
-      hostIds: state.hostShell ? state.targets : undefined,
+      hostIds: !subscription && state.hostShell ? state.targets : undefined,
       page: page ?? undefined,
     });
     await follow((signal) =>
@@ -471,12 +514,18 @@ export const assistant = {
     clientActionHandler = null;
     // Cleared first, so resetting forgets nothing the next session needs.
     userKey = null;
+    selectionRequired = false;
     stopRequested = false;
     window.removeEventListener(AI_PROVIDERS_CHANGED_EVENT, reloadProviders);
     set(INITIAL);
   },
 };
 
+export function usesPlan(state: AssistantState) {
+  return state.providers.some(
+    (p) => p.id === state.providerId && p.providerType === "chatgpt",
+  );
+}
 export function useAssistant(): AssistantState {
   return useSyncExternalStore(subscribe, assistant.get, assistant.get);
 }

@@ -2,7 +2,14 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import type { Request, Response, Router } from "express";
 import type { PluginContext } from "@termix-ssh/plugin-sdk/backend";
-import { buildAssistantSystemPrompt, type PageContext } from "../context.js";
+import { browserSession } from "../chatgpt/routes.js";
+import type { Sessions } from "../chatgpt/session.js";
+import { availableTools } from "../tools/catalog.js";
+import {
+  buildSystemPrompt,
+  buildAssistantSystemPrompt,
+  type PageContext,
+} from "../context.js";
 import { estimateRequest, planContext } from "../context-window.js";
 import { compactHistory, runAgent, type ModelUsage } from "../engine.js";
 import {
@@ -15,7 +22,7 @@ import { contextPlanFor, type ModelInfoCache } from "../model-info.js";
 import { createProviderFetch } from "../providers/http.js";
 import type { ProviderConfig } from "../providers/types.js";
 import type { AiProviderWithSecret, AiRepository } from "../repository.js";
-import { readService, SERVICE } from "../services.js";
+import { availableServices, readService, SERVICE } from "../services.js";
 import type { ToolDeps } from "../tools/types.js";
 import {
   createAssistantTools,
@@ -110,6 +117,7 @@ export function registerOpsRoutes(
   repository: AiRepository,
   ctx: PluginContext,
   modelInfo: ModelInfoCache,
+  sessions: Sessions,
 ): void {
   const gate = createAiGate(ctx.settings, () => ctx.currentActor());
   router.use("/ops", ctx.rbac.require("use") as never, gate as never);
@@ -336,6 +344,9 @@ export function registerOpsRoutes(
           : null,
       },
       messages,
+      proposals: (
+        await repository.listProposals(userId, conversation.id)
+      ).reverse(),
     });
   });
 
@@ -503,6 +514,13 @@ export function registerOpsRoutes(
       if (!provider) {
         return res.status(404).json({ error: "Provider not found" });
       }
+      if (
+        provider.providerType === "chatgpt" ||
+        req.body?.useChatGPTPlan === true
+      )
+        return res.status(403).json({
+          error: "ChatGPT plan usage requires an interactive message.",
+        });
       const chosenModel =
         (typeof model === "string" && model.trim()) ||
         provider.defaultModel ||
@@ -576,7 +594,10 @@ export function registerOpsRoutes(
    *       targets; leave them out to keep the ones it has. Targets, and the
    *       tools that run commands on them, need ai.ops.use; without it a
    *       non-empty hostIds is refused and the CLI cannot exec on hosts.
-   *       page is what the user is looking at.
+   *       page is what the user is looking at. ChatGPT requires a browser
+   *       session and useChatGPTPlan, accepts no targets or model override,
+   *       and stops on disconnect or after eight turns. It uses proposal
+   *       frames for approvals and never runs the CLI or shell directly.
    *     tags:
    *       - AI
    *     requestBody:
@@ -598,6 +619,8 @@ export function registerOpsRoutes(
    *                 type: array
    *                 items:
    *                   type: integer
+   *               useChatGPTPlan:
+   *                 type: boolean
    *               page:
    *                 type: object
    *                 properties:
@@ -649,6 +672,11 @@ export function registerOpsRoutes(
     }
 
     let run: Run | null = null;
+    // The sandbox can signal a closed response before setup finishes.
+    const disconnect = new AbortController();
+    res.once("close", () => {
+      if (!res.writableFinished) disconnect.abort();
+    });
     try {
       const provider = await repository.findProviderWithSecret(
         resolvedProviderId,
@@ -656,6 +684,19 @@ export function registerOpsRoutes(
       );
       if (!provider) {
         return res.status(404).json({ error: "Provider not found" });
+      }
+      const subscription = provider.providerType === "chatgpt";
+      if (
+        subscription !== (req.body?.useChatGPTPlan === true) ||
+        (subscription &&
+          (!browserSession(req) ||
+            !provider.enabled ||
+            model !== undefined ||
+            requested?.length))
+      ) {
+        return res.status(403).json({
+          error: "Select the ChatGPT plan explicitly in the AI Assistant.",
+        });
       }
       const chosenModel =
         (typeof model === "string" && model.trim()) ||
@@ -665,6 +706,19 @@ export function registerOpsRoutes(
         return res.status(400).json({ error: "No model selected" });
       }
 
+      if (subscription) {
+        const record = await sessions(userId, provider.id).read();
+        if (!record?.tokens?.enabled)
+          return res.status(403).json({
+            error:
+              "Continue with ChatGPT and enable plan usage in provider settings.",
+          });
+        if (record.paused)
+          return res.status(429).json({
+            error:
+              "ChatGPT usage paused. Manage usage, then resume in provider settings.",
+          });
+      }
       let conversation = conversationId
         ? await repository.findConversation(Number(conversationId), userId)
         : null;
@@ -709,7 +763,9 @@ export function registerOpsRoutes(
         content: message.trim(),
       });
 
-      const config = await configFor(provider);
+      const config = subscription
+        ? sessions(userId, provider.id).config(true)
+        : await configFor(provider);
       const plan = await planFor(provider, chosenModel);
       const limits = {
         ...(await readOpsLimits(ctx.settings)),
@@ -719,10 +775,11 @@ export function registerOpsRoutes(
       const current = run;
       const send = (frame: Frame) => runs.send(current, frame);
       runs.subscribe(current, res);
+      if (res.destroyed) disconnect.abort();
       send({ type: "conversation", conversationId: conversation.id });
 
-      // Taken now: the run outlives the request, the token stays valid.
-      const token = requestToken(req);
+      // Only CLI runs keep the initiating request's token.
+      const token = subscription ? null : requestToken(req);
       const cliPath = bundledCliPath();
       const ownId = conversation.id;
       const session: AssistantSession = {
@@ -752,23 +809,52 @@ export function registerOpsRoutes(
         clientAction: (action) => send({ type: "client_action", action }),
         recordCliRun: (run) => repository.recordCliRun(run),
       };
-      const tools = [
-        ...(hostShell ? createOpsTools(session) : []),
-        ...createAssistantTools(session),
-      ];
+      const services = subscription
+        ? await availableServices(ctx.services)
+        : null;
+      const tools = services
+        ? availableTools((name) => services.has(name)).filter(
+            // Raw command history may contain credentials typed at a prompt.
+            (tool) =>
+              tool.name !== "get_command_history" &&
+              (hostShell || tool.name !== "propose_run_command"),
+          )
+        : [
+            ...(hostShell ? createOpsTools(session) : []),
+            ...createAssistantTools(session),
+          ];
 
-      const chatHistory = toChatHistory(history);
+      const chatHistory = toChatHistory(
+        history,
+        subscription
+          ? await repository.listProposals(userId, ownId)
+          : undefined,
+      );
       chatHistory.push({ role: "user", content: message.trim() });
 
+      const signal = config.planSignal
+        ? AbortSignal.any([
+            current.signal,
+            config.planSignal,
+            disconnect.signal,
+          ])
+        : current.signal;
       const agent = runAgent({
         config,
         model: chosenModel,
-        system: buildAssistantSystemPrompt({
-          targetCount: targets.length,
-          page: parsePage(page),
-          cli: session.cli !== null,
-          hostShell,
-        }),
+        ...(subscription ? { maxTurns: 8, compact: false } : {}),
+        system: subscription
+          ? buildSystemPrompt({
+              hostCount: (await ctx.hosts.list()).length,
+              allowReadOnlyCommands: false,
+              activeTab: parsePage(page)?.tabType,
+            })
+          : buildAssistantSystemPrompt({
+              targetCount: targets.length,
+              page: parsePage(page),
+              cli: session.cli !== null,
+              hostShell,
+            }),
         history: chatHistory,
         context: {
           userId,
@@ -777,23 +863,56 @@ export function registerOpsRoutes(
           deps: toolDeps,
         },
         tools,
-        signal: current.signal,
+        signal,
         contextWindow: plan.contextWindow,
         contextBudget: plan.budget,
         compactAt: plan.compactAt,
         onUsage: usageRecorder(userId, provider, chosenModel, ownId),
       });
 
-      // Not awaited: the response is only one of the run's watchers.
+      // Plan runs stop when the initiating browser disconnects.
+      // Other providers keep the existing background run behavior.
       void ctx
         .asUser(userId, async () => {
           try {
+            let proposalId: number | undefined;
             for await (const event of agent) {
+              if (subscription && signal.aborted) break;
               if (event.type === "message") {
+                const stored = toStoredMessage(event.message);
+                // The engine closes a proposal with its pending tool result.
+                if (proposalId && stored.role === "tool") {
+                  stored.content = JSON.stringify({
+                    ...JSON.parse(stored.content),
+                    proposalId,
+                  });
+                  proposalId = undefined;
+                }
                 await repository.appendMessage({
                   conversationId: ownId,
-                  ...toStoredMessage(event.message),
+                  ...stored,
                 });
+                continue;
+              }
+              if (event.type === "proposal") {
+                const proposal = await repository.createProposal({
+                  conversationId: ownId,
+                  userId,
+                  kind: event.draft.kind,
+                  summary: event.draft.summary,
+                  payload: JSON.stringify(event.draft.payload),
+                });
+                await ctx.audit
+                  .record({
+                    action: "ai_proposal_created",
+                    resourceType: "ai_proposal",
+                    resourceId: String(proposal.id),
+                    resourceName: event.draft.kind,
+                    success: true,
+                  })
+                  .catch(() => undefined);
+                proposalId = proposal.id;
+                send({ type: "proposal", proposal });
                 continue;
               }
               if (event.type === "compacted") {
@@ -808,6 +927,11 @@ export function registerOpsRoutes(
                 event.type === "usage" ? { ...event, ...meterOf(plan) } : event,
               );
             }
+            if (config.planSignal?.aborted && !current.signal.aborted)
+              send({
+                type: "error",
+                message: "ChatGPT session changed. Check provider settings.",
+              });
           } finally {
             await repository.touchConversation(ownId);
           }

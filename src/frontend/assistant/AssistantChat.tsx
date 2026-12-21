@@ -49,7 +49,9 @@ import {
 } from "../ops/targets";
 import { shortcutLabel } from "./hotkey";
 import { currentPage, performClientAction } from "./shell";
-import { assistant, useAssistant } from "./store";
+import { ProposalCard } from "../ProposalCard";
+import { ManageUsage } from "../ManageUsage";
+import { assistant, useAssistant, usesPlan } from "./store";
 
 /**
  * The assistant's conversation, history and composer, shared by the floating
@@ -68,7 +70,7 @@ function Transcript() {
       top: scrollRef.current.scrollHeight,
       behavior: "smooth",
     });
-  }, [state.live, state.history.length]);
+  }, [state.live, state.history.length, state.proposals.length]);
 
   return (
     <div
@@ -80,9 +82,11 @@ function Transcript() {
           icon={Sparkles}
           title={t("assistant.emptyTitle")}
           hint={`${t(
-            state.hostShell
-              ? "assistant.emptyHint"
-              : "assistant.emptyHintBasic",
+            usesPlan(state)
+              ? "plan.emptyHint"
+              : state.hostShell
+                ? "assistant.emptyHint"
+                : "assistant.emptyHintBasic",
           )} ${t("assistant.shortcutHint", { shortcut: shortcutLabel() })}`}
         />
       )}
@@ -124,6 +128,13 @@ function Transcript() {
           <AiToolCall key={item.key} tool={item.tool} streaming={streaming} />
         );
       })}
+      {state.proposals.map((proposal) => (
+        <ProposalCard
+          key={proposal.id}
+          proposal={proposal}
+          onResolved={assistant.resolveProposal}
+        />
+      ))}
       {state.streaming && (
         <div
           role="status"
@@ -135,7 +146,7 @@ function Transcript() {
       )}
       {state.error && (
         <div className="rounded-none border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {state.error}
+          {state.error} {usesPlan(state) && <ManageUsage />}
         </div>
       )}
     </div>
@@ -228,6 +239,7 @@ function Chip({ chip, onRemove }: { chip: TargetChip; onRemove: () => void }) {
 function Composer() {
   const { t } = useTranslation();
   const state = useAssistant();
+  const hostShell = state.hostShell && !usesPlan(state);
   const { hosts: allHosts } = useHosts();
   const hosts = useMemo(() => toTargetHosts(allHosts), [allHosts]);
   const groups = useMemo(
@@ -244,9 +256,7 @@ function Composer() {
   } | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const matches =
-    mention && state.hostShell
-      ? mentionTargets(hosts, groups, mention.query)
-      : [];
+    mention && hostShell ? mentionTargets(hosts, groups, mention.query) : [];
 
   const updateMention = (value: string, caret: number) => {
     setMention(activeMentionQuery(value, caret));
@@ -267,10 +277,16 @@ function Composer() {
       state.targets.filter((id) => !chip.hostIds.includes(id)),
     );
 
+  const needsModel =
+    usesPlan(state) &&
+    !state.providers.find((p) => p.id === state.providerId)?.defaultModel;
   const canSend =
-    Boolean(input.trim()) && Boolean(state.providerId) && !state.streaming;
+    Boolean(input.trim()) &&
+    Boolean(state.providerId) &&
+    !needsModel &&
+    !state.streaming;
   const placeholder = t(
-    state.hostShell
+    hostShell
       ? "assistant.inputPlaceholder"
       : "assistant.inputPlaceholderBasic",
   );
@@ -285,7 +301,7 @@ function Composer() {
 
   return (
     <div className="relative shrink-0 border-t border-border p-3">
-      {state.hostShell && (
+      {hostShell && (
         <div className="mb-1.5 flex flex-wrap items-center gap-1">
           {chips.length ? (
             chips.map((chip) => (
@@ -296,6 +312,22 @@ function Composer() {
               {t("assistant.noTargets")}
             </span>
           )}
+        </div>
+      )}
+      {usesPlan(state) && (
+        <div className="mb-2 text-xs">
+          {needsModel ? (
+            <button
+              type="button"
+              className="underline"
+              onClick={openProviderSettings}
+            >
+              {t("plan.chooseModel")}
+            </button>
+          ) : (
+            t("plan.using")
+          )}{" "}
+          · <ManageUsage />
         </div>
       )}
       {matches.length > 0 && (
@@ -369,11 +401,13 @@ function Composer() {
       />
       <div className="mt-1.5 flex items-center gap-2">
         <p className="min-w-0 flex-1 text-[11px] leading-snug text-muted-foreground">
-          {!state.hostShell
-            ? t("assistant.sendHintBasic")
-            : state.targets.length
-              ? t("ops.sendHint", { count: state.targets.length })
-              : t("assistant.sendHint")}
+          {usesPlan(state)
+            ? t("plan.sendHint")
+            : !hostShell
+              ? t("assistant.sendHintBasic")
+              : state.targets.length
+                ? t("ops.sendHint", { count: state.targets.length })
+                : t("assistant.sendHint")}
         </p>
         {state.streaming ? (
           <Button size="sm" variant="outline" onClick={assistant.stop}>
@@ -475,6 +509,9 @@ export function AssistantChat({ actions }: { actions?: ReactNode }) {
 
   useEffect(() => {
     void assistant.ensureReady();
+    const refresh = () => void assistant.loadProviders();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
   }, []);
 
   return (
@@ -482,7 +519,11 @@ export function AssistantChat({ actions }: { actions?: ReactNode }) {
       <ToolbarBand>
         {state.providers.length > 0 ? (
           <Select
-            value={state.providerId ? String(state.providerId) : undefined}
+            onOpenChange={(open) => {
+              if (open) void assistant.loadProviders();
+            }}
+            disabled={state.streaming}
+            value={state.providerId ? String(state.providerId) : ""}
             onValueChange={(value) =>
               value === MANAGE_PROVIDERS
                 ? openProviderSettings()
@@ -496,6 +537,7 @@ export function AssistantChat({ actions }: { actions?: ReactNode }) {
               {state.providers.map((provider) => (
                 <SelectItem key={provider.id} value={String(provider.id)}>
                   {provider.label}
+                  {provider.providerType === "chatgpt" ? " · ChatGPT" : ""}
                 </SelectItem>
               ))}
               <SelectSeparator />
@@ -544,7 +586,10 @@ export function AssistantChat({ actions }: { actions?: ReactNode }) {
           aria-label={t("assistant.compact")}
           title={t("assistant.compact")}
           disabled={
-            state.streaming || state.compacting || !state.conversationId
+            usesPlan(state) ||
+            state.streaming ||
+            state.compacting ||
+            !state.conversationId
           }
           onClick={() => void compact()}
         >

@@ -117,10 +117,12 @@ function PreferencesRow() {
       .catch(() => undefined);
   const options = [
     { value: "", label: t("autoOps.providerDefault") },
-    ...providers.map((provider) => ({
-      value: String(provider.id),
-      label: provider.label,
-    })),
+    ...providers
+      .filter((p) => p.providerType !== "chatgpt")
+      .map((provider) => ({
+        value: String(provider.id),
+        label: provider.label,
+      })),
   ];
   return (
     <div className="grid grid-cols-2 gap-3 border-b border-border p-3">
