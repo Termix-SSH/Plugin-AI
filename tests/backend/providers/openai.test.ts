@@ -493,3 +493,71 @@ it("forces Chat Completions at the official OpenAI base", async () => {
   );
   expect(JSON.parse(providerFetch.mock.calls[0][1].body)).toEqual(BODY);
 });
+
+describe("a server address without /v1", () => {
+  const calls = () => providerFetch.mock.calls.map(([url]) => url);
+  const config = (baseUrl: string) => ({
+    providerType: "openai_compatible" as const,
+    fetch: providerFetch,
+    baseUrl,
+  });
+  const notFound = (text = "404 page not found") =>
+    new Response(text, { status: 404 });
+
+  beforeEach(() => {
+    providerFetch.mockReset();
+  });
+
+  it("sends the chat again under /v1 after a 404", async () => {
+    providerFetch
+      .mockResolvedValueOnce(notFound())
+      .mockResolvedValueOnce(
+        streamingResponse([
+          sse({ choices: [{ delta: { content: "hello" } }] }),
+          "data: [DONE]\n",
+        ]),
+      );
+    const chunks = await collect(
+      openAiAdapter.streamChat(config("https://llama.example/"), REQUEST),
+    );
+    expect(chunks).toContainEqual({ type: "text", text: "hello" });
+    expect(calls()).toEqual([
+      "https://llama.example/chat/completions",
+      "https://llama.example/v1/chat/completions",
+    ]);
+    expect(providerFetch.mock.calls[1][1]).toEqual(
+      providerFetch.mock.calls[0][1],
+    );
+  });
+
+  it("finds the models under /v1 too", async () => {
+    providerFetch
+      .mockResolvedValueOnce(notFound())
+      .mockResolvedValueOnce(Response.json({ data: [{ id: "qwen" }] }));
+    expect(
+      await openAiAdapter.listModels(config("http://ollama:11434")),
+    ).toEqual(["qwen"]);
+    expect(calls()[1]).toBe("http://ollama:11434/v1/models");
+  });
+
+  it("keeps the first error when /v1 is a 404 as well", async () => {
+    providerFetch
+      .mockResolvedValueOnce(notFound("model gpt-5 not found"))
+      .mockResolvedValueOnce(notFound());
+    await expect(
+      collect(
+        openAiAdapter.streamChat(config("https://llama.example"), REQUEST),
+      ),
+    ).rejects.toThrow("model gpt-5 not found");
+  });
+
+  it("does not guess when the address has a path", async () => {
+    providerFetch.mockResolvedValueOnce(notFound());
+    await expect(
+      collect(
+        openAiAdapter.streamChat(config("https://llama.example/api"), REQUEST),
+      ),
+    ).rejects.toThrow("404");
+    expect(calls()).toEqual(["https://llama.example/api/chat/completions"]);
+  });
+});
