@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -10,6 +11,9 @@ import type { AiProvider } from "../../src/frontend/ai-api";
 
 const api = vi.hoisted(() => ({
   createAiProvider: vi.fn(),
+  planAction: vi.fn(),
+  planCatalog: vi.fn(),
+  selectPlanModel: vi.fn(),
   deleteAiProvider: vi.fn(),
   getAiProviderModels: vi.fn(),
   getProviderContext: vi.fn(),
@@ -220,9 +224,13 @@ describe("AiProviderSettings", () => {
       expect(screen.queryByRole("button", { name: "ai.advanced" })).toBeNull();
     });
 
-    it("start closed and open from the toggle", () => {
+    it("start closed and open from the toggle", async () => {
       render(<AiProviderSettings providers={[openai]} onChanged={() => {}} />);
-      fireEvent.click(screen.getByRole("button", { name: "ai.editProvider" }));
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "ai.editProvider" }),
+        );
+      });
 
       const toggle = screen.getByRole("button", { name: "ai.advanced" });
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -404,4 +412,47 @@ describe("AiProviderSettings", () => {
       );
     });
   });
+});
+it("offers the account catalog by display name and saves its slug without a key", async () => {
+  api.planAction.mockResolvedValue({ connected: true, enabled: true });
+  api.planCatalog.mockResolvedValue([
+    { slug: "example", display_name: "Example model" },
+  ]);
+  const onChanged = vi.fn();
+  render(
+    <AiProviderSettings
+      providers={[
+        {
+          ...provider,
+          providerType: "chatgpt",
+          baseUrl: null,
+          defaultModel: null,
+        },
+      ]}
+      onChanged={onChanged}
+    />,
+  );
+  await screen.findByText("plan.continue");
+  expect(screen.queryByLabelText("ai.apiKey")).toBeNull();
+  expect(screen.getByText("plan.manage").getAttribute("href")).toBe(
+    "https://chatgpt.com/settings/usage",
+  );
+  await choose("ai.defaultModel", "Example model");
+  await waitFor(() => expect(onChanged).toHaveBeenCalledWith(7));
+  expect(api.selectPlanModel).toHaveBeenCalledWith(7, "example");
+});
+
+it("shows the resume control when a catalog request pauses usage", async () => {
+  api.planAction
+    .mockResolvedValueOnce({ connected: true, enabled: true, paused: false })
+    .mockResolvedValue({ connected: true, enabled: true, paused: true });
+  api.planCatalog.mockRejectedValueOnce(new Error("Limit reached"));
+  render(
+    <AiProviderSettings
+      providers={[{ ...provider, providerType: "chatgpt", baseUrl: null }]}
+      onChanged={() => {}}
+    />,
+  );
+  expect(await screen.findByText("plan.resume")).toBeTruthy();
+  expect(screen.getByText("Limit reached")).toBeTruthy();
 });

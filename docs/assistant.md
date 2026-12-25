@@ -10,13 +10,15 @@ There is one assistant with two views, sharing the same conversations. A run sta
 - Floating: a panel over any page. Press Ctrl+J (Cmd+J on a Mac), or use Floating panel in the AI tab.
 - Full screen: AI in the sidebar opens the AI tab.
 
-Changes run without asking you first. Only use it for requests you would trust a person signed in as you with.
+Providers with CLI access can make changes without asking you first. Only use them for requests you would trust a person signed in as you with.
+
+The [ChatGPT plan preview](chatgpt.md) has a smaller tool set. It uses approval cards for changes, excludes the CLI and direct shell access, and skips compaction. Select it explicitly for each browser session.
 
 ## Open it
 
 - Press Ctrl+J on any page, or use Floating panel in the AI tab. Change the key under Settings, Keybindings, Toggle the AI assistant.
 - Drag the panel's header to move it and its edges to resize it. The dock button pins it to the right as a full-height drawer that moves the page over, and the expand button opens the AI tab.
-- The assistant works on the server. Closing the panel, switching pages, reloading or closing the browser does not stop it, and neither does a dropped connection. Come back to see how it went, or to watch it carry on. One message at a time per conversation.
+- Closing the panel leaves the assistant running. Use Stop to end a run. Disconnecting the initiating browser stops further ChatGPT turns, though a request already sent may complete. Other providers can keep running after disconnection. One message at a time per conversation.
 
 Pick a provider at the top. With none set up yet, Add provider takes you to Settings, AI Assistant, Providers. Manage models at the bottom of the list opens the same page.
 

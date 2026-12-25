@@ -91,7 +91,10 @@ export function TerminalAiPanel({
   const [input, setInput] = useState("");
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [resolvedProposals, setResolvedProposals] = useState<
-    Record<number, { status: "applied" | "rejected"; resultSummary?: string }>
+    Record<
+      number,
+      { status: "applied" | "failed" | "rejected"; resultSummary?: string }
+    >
   >({});
   const conversationIdRef = useRef<number | null>(null);
   const runCountRef = useRef(0);
@@ -194,7 +197,11 @@ export function TerminalAiPanel({
       const current = ++generation;
       const list = await getAiProviders().catch(() => []);
       if (current !== generation) return;
-      setProviders(list.filter((provider) => provider.enabled));
+      setProviders(
+        list.filter(
+          (provider) => provider.enabled && provider.providerType !== "chatgpt",
+        ),
+      );
       setLoading(false);
     }
     void load();
@@ -214,7 +221,11 @@ export function TerminalAiPanel({
   }, [state.assistantText, state.tools.length, history.length]);
 
   const handleResolved = useCallback(
-    (id: number, status: "applied" | "rejected", resultSummary?: string) => {
+    (
+      id: number,
+      status: "applied" | "failed" | "rejected",
+      resultSummary?: string,
+    ) => {
       setResolvedProposals((current) => ({
         ...current,
         [id]: { status, resultSummary },

@@ -39,7 +39,12 @@ interface LooseClient {
 const api = () => aiApp().api as unknown as LooseClient;
 
 export type AiProviderType =
-  "ollama" | "anthropic" | "openai" | "gemini" | "openai_compatible";
+  | "chatgpt"
+  | "ollama"
+  | "anthropic"
+  | "openai"
+  | "gemini"
+  | "openai_compatible";
 
 export interface AiProvider {
   id: number;
@@ -123,7 +128,8 @@ export interface AiProposal {
   kind: string;
   summary: string | null;
   payload: string;
-  status: "pending" | "applied" | "rejected" | "expired";
+  status:
+    "pending" | "applying" | "applied" | "failed" | "rejected" | "expired";
   resultSummary: string | null;
   createdAt: string;
 }
@@ -190,10 +196,13 @@ export async function updateAiProvider(
   }
 }
 
-export async function deleteAiProvider(id: number): Promise<void> {
+export async function deleteAiProvider(
+  id: number,
+): Promise<{ revoked?: boolean }> {
   try {
-    await api().delete(`/providers/${id}`);
+    const result = await api().delete(`/providers/${id}`);
     notifyProvidersChanged();
+    return result.data;
   } catch (error) {
     throw apiError(error, "delete AI provider");
   }
@@ -278,15 +287,20 @@ export async function applyAiProposal(
   id: number,
 ): Promise<{ success: boolean; summary: string }> {
   try {
-    return (await api().post(`/proposals/${id}/apply`)).data;
+    return (await api().post(`/proposals/${id}/apply`, {})).data;
   } catch (error) {
-    throw apiError(error, "apply AI proposal");
+    const failure = (error as { response?: { data?: { status?: string } } })
+      ?.response?.data;
+    const message = apiError(error, "apply AI proposal");
+    if (failure?.status === "failed")
+      return { success: false, summary: message.message };
+    throw message;
   }
 }
 
 export async function rejectAiProposal(id: number): Promise<void> {
   try {
-    await api().post(`/proposals/${id}/reject`);
+    await api().post(`/proposals/${id}/reject`, {});
   } catch (error) {
     throw apiError(error, "reject AI proposal");
   }
@@ -377,6 +391,7 @@ export async function listAssistantConversations(): Promise<
 export async function getAssistantConversation(id: number): Promise<{
   conversation: AssistantConversation & { context: ContextUse | null };
   messages: AiMessage[];
+  proposals?: AiProposal[];
 }> {
   try {
     return (await api().get(`/ops/conversations/${id}`)).data;
@@ -444,5 +459,43 @@ export async function getAiUsage(
     return (await api().get(`/usage?scope=${scope}&offset=${offset}`)).data;
   } catch (error) {
     throw apiError(error, "load usage");
+  }
+}
+
+export interface PlanStatus {
+  connected: boolean;
+  enabled: boolean;
+  paused: boolean;
+}
+export async function planAction(
+  id: number,
+  action: "status" | "start" | "finish" | "resume" | "logout",
+  pair?: { ticket: string; proof: string },
+): Promise<
+  PlanStatus & { ticket?: string; welcome?: boolean; revoked?: boolean }
+> {
+  try {
+    return (await api().post(`/providers/${id}/chatgpt`, { action, ...pair }))
+      .data;
+  } catch (error) {
+    throw apiError(error, "manage ChatGPT");
+  }
+}
+
+export async function planCatalog(
+  id: number,
+): Promise<{ slug: string; display_name: string }[]> {
+  try {
+    return (await api().get(`/providers/${id}/models`)).data.catalog;
+  } catch (error) {
+    throw apiError(error, "load ChatGPT models");
+  }
+}
+export async function selectPlanModel(id: number, defaultModel: string) {
+  try {
+    await api().patch(`/providers/${id}`, { defaultModel });
+    notifyProvidersChanged();
+  } catch (error) {
+    throw apiError(error, "choose ChatGPT model");
   }
 }

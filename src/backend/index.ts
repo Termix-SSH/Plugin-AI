@@ -7,6 +7,8 @@ import type { PluginContext } from "@termix-ssh/plugin-sdk/backend";
 import { hostImportNormalizer } from "./host-import.js";
 import { createModelInfoCache } from "./model-info.js";
 import { createAiRepository } from "./repository.js";
+import { createSessions } from "./chatgpt/session.js";
+import { registerPlanRoutes } from "./chatgpt/routes.js";
 import { registerProviderSync } from "./sync.js";
 import { registerAgentRoutes } from "./agents/routes.js";
 import { createAnnotationService } from "./assets/annotate.js";
@@ -34,12 +36,14 @@ export async function activate(ctx: PluginContext) {
   const repository = await createAiRepository(ctx);
   await registerProviderSync(ctx, repository);
 
-  const router = ctx.http.router<Router>();
+  const router = ctx.http.router<Router>({ public: ["/chatgpt/relay"] });
+  const sessions = createSessions(ctx, repository);
+  const cancel = registerPlanRoutes(router, ctx, sessions);
   // Shared, so a refresh in settings reaches the chat too.
   const modelInfo = createModelInfoCache();
-  registerAiRoutes(router, repository, ctx, modelInfo);
+  registerAiRoutes(router, repository, ctx, modelInfo, sessions, cancel);
   registerAgentRoutes(router, repository, ctx, await createAgentStore(ctx));
-  registerOpsRoutes(router, repository, ctx, modelInfo);
+  registerOpsRoutes(router, repository, ctx, modelInfo, sessions);
   registerUsageRoutes(router, repository, ctx);
 
   // Auto-ops: the ai.tasks service Automations calls, and its routes.
@@ -167,7 +171,10 @@ export async function activate(ctx: PluginContext) {
   ctx.secrets.offer("api-key", (userId: string) =>
     ctx.asUser(userId, async () => {
       const providers = await repository.listProviders(userId);
-      const preferred = providers.find((provider) => provider.apiKeyPrefix);
+      const preferred = providers.find(
+        (provider) =>
+          provider.providerType !== "chatgpt" && provider.apiKeyPrefix,
+      );
       if (!preferred) return null;
       const withSecret = await repository.findProviderWithSecret(
         preferred.id,

@@ -11,7 +11,7 @@ interface ProposalCardProps {
   proposal: AiProposal;
   onResolved: (
     id: number,
-    status: "applied" | "rejected",
+    status: "applied" | "failed" | "rejected",
     resultSummary?: string,
   ) => void;
 }
@@ -88,6 +88,13 @@ export function ProposalCard({ proposal, onResolved }: ProposalCardProps) {
   );
   const destructive = isDestructive(proposal.kind);
   const resolved = proposal.status !== "pending";
+  const statusLabels = {
+    applying: t("ai.statusApplying"),
+    applied: t("ai.statusApplied"),
+    failed: t("ai.statusFailed"),
+    expired: t("ai.statusExpired"),
+    rejected: t("ai.statusRejected"),
+  };
 
   const command = asText(payload.command);
   const explanation = asText(payload.explanation) ?? asText(payload.reason);
@@ -105,7 +112,11 @@ export function ProposalCard({ proposal, onResolved }: ProposalCardProps) {
       const result = await applyAiProposal(proposal.id);
       // The result goes into the card, not a toast: command output can be
       // hundreds of lines, which covered the screen.
-      onResolved(proposal.id, "applied", result.summary);
+      onResolved(
+        proposal.id,
+        result.success ? "applied" : "failed",
+        result.summary,
+      );
     } catch (error) {
       toast.error(getErrorMessage(error, t("ai.proposalApplyFailed")));
     } finally {
@@ -136,9 +147,7 @@ export function ProposalCard({ proposal, onResolved }: ProposalCardProps) {
         </span>
         {resolved && (
           <span className="shrink-0 border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
-            {proposal.status === "applied"
-              ? t("ai.statusApplied")
-              : t("ai.statusRejected")}
+            {statusLabels[proposal.status]}
           </span>
         )}
       </div>
