@@ -1,6 +1,6 @@
 AI Assistant brings an assistant that knows your Termix setup. Ask it about your hosts, snippets, fleets, alerts and more, or ask it to change them. It works as you, with your permissions, through the Termix CLI that ships inside the plugin. See [AI assistant](assistant.md).
 
-Choose Ollama, Anthropic, OpenAI, the ChatGPT plan preview, Google Gemini or an OpenAI compatible API. Provider setup can contact the service for sign-in and model discovery before your first message.
+It works with a model you bring: Ollama on your own network, Anthropic, OpenAI, Google Gemini, or anything with an OpenAI compatible API. Nothing is sent anywhere until you add a provider and send a message.
 
 ## Turn it on
 
@@ -8,12 +8,8 @@ The assistant is off for everyone until an admin allows it, and then off for eac
 
 1. An admin opens Settings, AI Assistant and turns on AI assistant.
 2. Each user turns on Enable the AI assistant on the same page, or just opens the assistant.
-3. Under Providers, choose a type, give it a name and follow its setup steps.
+3. Add a provider under Providers: pick the type, give it a name, and fill in the address, API key and default model.
 4. Open AI from the sidebar, or press Ctrl+J on any page, and ask something.
-
-### ChatGPT plan preview
-
-For interactive messages with a ChatGPT subscription, follow [Connect with ChatGPT](chatgpt.md). This provider uses approval cards for changes and is excluded from automation and remote agents.
 
 ### Self-hosted models
 
@@ -21,7 +17,7 @@ Termix blocks requests to private addresses by default. To use Ollama or another
 
 ## The assistant
 
-One assistant, in two views that share their conversations: a floating panel on every page, and the full-screen AI tab. A provider with CLI access can change things without asking first, and with the `ai.ops.use` permission it can also run shell commands across hosts you select. See [AI assistant](assistant.md).
+One assistant, in two views that share their conversations: a floating panel on every page, and the full-screen AI tab. It changes things without asking first, and with the `ai.ops.use` permission it can also run shell commands across hosts you select. See [AI assistant](assistant.md).
 
 ## Auto-ops
 

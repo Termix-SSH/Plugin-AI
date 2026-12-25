@@ -42,10 +42,7 @@ export function usesResponsesApi(config: ProviderConfig): boolean {
   }
 }
 
-export function toResponsesInput(
-  request: ChatRequest,
-  namespace?: string,
-): unknown[] {
+function toResponsesInput(request: ChatRequest): unknown[] {
   const input: unknown[] = [];
   for (const message of request.messages) {
     if (message.role === "tool") {
@@ -75,7 +72,6 @@ export function toResponsesInput(
         input.push({
           type: "function_call",
           call_id: call.id,
-          ...(namespace ? { namespace } : {}),
           name: call.name,
           arguments: JSON.stringify(call.arguments),
         });
@@ -84,11 +80,7 @@ export function toResponsesInput(
     }
 
     if (message.role !== "assistant" || message.content) {
-      input.push({
-        role:
-          namespace && message.role === "system" ? "developer" : message.role,
-        content: message.content,
-      });
+      input.push({ role: message.role, content: message.content });
     }
   }
   return input;

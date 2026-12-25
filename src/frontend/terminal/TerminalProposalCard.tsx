@@ -17,7 +17,7 @@ interface TerminalProposalCardProps {
   onRunInTerminal: (command: string) => void;
   onResolved: (
     id: number,
-    status: "applied" | "failed" | "rejected",
+    status: "applied" | "rejected",
     resultSummary?: string,
   ) => void;
 }

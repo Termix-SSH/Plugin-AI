@@ -13,4 +13,3 @@ const target = path.resolve("dist/vendor/termix-cli.mjs");
 fs.mkdirSync(path.dirname(target), { recursive: true });
 fs.copyFileSync(source, target);
 console.log(`bundled ${path.relative(process.cwd(), target)}`);
-fs.copyFileSync("scripts/chatgpt-login.mjs", "dist/vendor/chatgpt-login.mjs");

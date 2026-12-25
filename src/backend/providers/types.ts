@@ -5,15 +5,9 @@
  */
 
 export type AiProviderType =
-  | "chatgpt"
-  | "ollama"
-  | "anthropic"
-  | "openai"
-  | "gemini"
-  | "openai_compatible";
+  "ollama" | "anthropic" | "openai" | "gemini" | "openai_compatible";
 
 const AI_PROVIDER_TYPES: AiProviderType[] = [
-  "chatgpt",
   "ollama",
   "anthropic",
   "openai",
@@ -120,8 +114,6 @@ export interface ProviderConfig {
   /** The user's API settings; absent fields keep the model's defaults. */
   advanced?: ProviderAdvanced;
   fetch: ProviderFetch;
-  planSignal?: AbortSignal;
-  pausePlan?: () => Promise<void>;
   /** Reports provider fallbacks to the server log. */
   log?: { warn(message: string): void };
 }

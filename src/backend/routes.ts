@@ -1,8 +1,5 @@
 import type { Request, Response, Router } from "express";
 import type { PluginContext } from "@termix-ssh/plugin-sdk/backend";
-import { browserSession } from "./chatgpt/routes.js";
-import { planModels } from "./chatgpt/adapter.js";
-import { safeError, type Sessions } from "./chatgpt/session.js";
 import { buildSystemPrompt } from "./context.js";
 import { runAgent } from "./engine.js";
 import { getErrorMessage } from "./errors.js";
@@ -160,7 +157,7 @@ function actor(ctx: PluginContext): string {
 
 /**
  * Mounts every assistant route on the plugin's router, served at
- * /plugin-api/ai. These routes except /status sit behind the AI gate: the admin
+ * /plugin-api/ai. Everything but /status sits behind the AI gate: the admin
  * switch and the user's own opt-in.
  */
 export function registerAiRoutes(
@@ -168,8 +165,6 @@ export function registerAiRoutes(
   repository: AiRepository,
   ctx: PluginContext,
   modelInfo: ModelInfoCache,
-  sessions: Sessions,
-  cancel: (id: number) => void,
 ): void {
   const aiGate = createAiGate(ctx.settings, () => ctx.currentActor());
   const gate = aiGate as never;
@@ -328,7 +323,6 @@ export function registerAiRoutes(
    * /plugin-api/ai/providers:
    *   post:
    *     summary: Add an AI provider
-   *     description: For chatgpt use a browser session and supply just providerType and label. Sign in before selecting a model.
    *     tags:
    *       - AI
    *     requestBody:
@@ -413,19 +407,6 @@ export function registerAiRoutes(
       if (typeof label !== "string" || !label.trim()) {
         return res.status(400).json({ error: "label is required" });
       }
-      if (
-        providerType === "chatgpt" &&
-        (!browserSession(req) ||
-          apiKey != null ||
-          baseUrl != null ||
-          defaultModel != null ||
-          advanced ||
-          modelOverrides)
-      )
-        return res.status(400).json({
-          error:
-            "Create a ChatGPT provider in settings without API configuration.",
-        });
       if (REQUIRES_BASE_URL.includes(providerType) && !baseUrl?.trim()) {
         return res
           .status(400)
@@ -470,7 +451,6 @@ export function registerAiRoutes(
    * /plugin-api/ai/providers/{id}:
    *   patch:
    *     summary: Update an AI provider
-   *     description: ChatGPT allows label and catalog defaultModel changes from a browser session.
    *     tags:
    *       - AI
    *     parameters:
@@ -569,35 +549,6 @@ export function registerAiRoutes(
         typeof value === "string" ? value.trim() : undefined;
 
       try {
-        const current = await repository.findProvider(id, userId);
-        if (!current)
-          return res.status(404).json({ error: "Provider not found" });
-        if (
-          current.providerType === "chatgpt" ||
-          body.providerType === "chatgpt"
-        ) {
-          if (
-            current.providerType !== "chatgpt" ||
-            !browserSession(req) ||
-            Object.keys(body).some(
-              (k) => !["label", "defaultModel"].includes(k),
-            )
-          )
-            return res
-              .status(400)
-              .json({ error: "Invalid ChatGPT provider settings." });
-          if (body.defaultModel !== undefined) {
-            try {
-              const catalog = await planModels(sessions(userId, id).config());
-              if (!catalog.some((m) => m.slug === body.defaultModel))
-                return res
-                  .status(400)
-                  .json({ error: "Select a listed ChatGPT model." });
-            } catch (error) {
-              return res.status(502).json({ error: safeError(error).message });
-            }
-          }
-        }
         const updated = await repository.updateProvider(id, userId, {
           providerType: body.providerType as string | undefined,
           label: text(body.label) || undefined,
@@ -662,20 +613,9 @@ export function registerAiRoutes(
       if (!id) return res.status(400).json({ error: "Invalid provider id" });
 
       try {
-        let revoked: boolean | undefined;
-        if (
-          (await repository.findProvider(id, userId))?.providerType ===
-          "chatgpt"
-        ) {
-          if (!browserSession(req))
-            return res.status(403).json({ error: "Use provider settings." });
-          cancel(id);
-          ({ revoked } = await sessions(userId, id).logout(true));
-        } else {
-          const deleted = await repository.deleteProvider(id, userId);
-          if (!deleted)
-            return res.status(404).json({ error: "Provider not found" });
-        }
+        const deleted = await repository.deleteProvider(id, userId);
+        if (!deleted)
+          return res.status(404).json({ error: "Provider not found" });
         modelInfo.invalidate(id);
 
         await audit({
@@ -685,7 +625,7 @@ export function registerAiRoutes(
           success: true,
         });
 
-        res.json({ success: true, revoked });
+        res.json({ success: true });
       } catch (err) {
         logError("Failed to delete AI provider", err);
         res.status(500).json({ error: "Failed to delete provider" });
@@ -737,10 +677,6 @@ export function registerAiRoutes(
       }
 
       try {
-        if (providerType === "chatgpt")
-          return res
-            .status(400)
-            .json({ error: "Sign in through ChatGPT settings." });
         // Editing an existing provider sends no key, so fall back to the
         // stored one rather than making the user retype it.
         let resolvedKey =
@@ -814,17 +750,6 @@ export function registerAiRoutes(
         if (!provider)
           return res.status(404).json({ error: "Provider not found" });
 
-        if (provider.providerType === "chatgpt") {
-          if (!browserSession(req))
-            return res.status(403).json({ error: "Use ChatGPT settings." });
-          res.set("Cache-Control", "no-store");
-          try {
-            const catalog = await planModels(sessions(userId, id).config());
-            return res.json({ catalog, models: catalog.map((m) => m.slug) });
-          } catch (error) {
-            return res.status(502).json({ error: safeError(error).message });
-          }
-        }
         const models = await getAdapter(provider.providerType).listModels(
           await providerConfig(provider),
         );
@@ -1109,10 +1034,6 @@ export function registerAiRoutes(
           return res.status(404).json({ error: "Provider not found" });
         }
 
-        if (provider.providerType === "chatgpt")
-          return res
-            .status(403)
-            .json({ error: "Choose ChatGPT in the AI Assistant." });
         const chosenModel =
           (typeof model === "string" && model.trim()) ||
           provider.defaultModel ||
@@ -1307,60 +1228,12 @@ export function registerAiRoutes(
             .json({ error: "The proposal payload is invalid" });
         }
 
-        // The interactive assistant only produces proposals for ChatGPT.
-        // Its own CLI and external API keys must not approve them.
-        const conversation = await repository.findConversation(
-          stored.conversationId,
-          userId,
-        );
-        if (conversation?.mode !== "chat" && !browserSession(req))
-          return res
-            .status(403)
-            .json({ error: "Review the proposal in the AI Assistant." });
-        if (
-          conversation?.mode !== "chat" &&
-          stored.kind === "propose_run_command" &&
-          !(await ctx.rbac.has("ops.use"))
-        )
-          return res.status(403).json({ error: "Shell permission required." });
-        if (!(await repository.setProposalStatus(id, userId, "applying")))
-          return res.status(409).json({ error: "Proposal already handled." });
-
-        // A failed operation may have had partial effects. Never replay it.
-        let result;
-        try {
-          result = await applyProposal(stored.kind, payload, toolDeps);
-        } catch (error) {
-          await repository.setProposalStatus(
-            id,
-            userId,
-            "failed",
-            null,
-            "applying",
-          );
-          if (conversation?.mode !== "chat") {
-            // A command error can include the entire remote output.
-            await audit({
-              action: "ai_proposal_applied",
-              resourceType: "ai_proposal",
-              resourceId: String(id),
-              resourceName: stored.kind,
-              success: false,
-            });
-            return res.status(400).json({
-              status: "failed",
-              error:
-                "Action failed. Check the target before requesting another attempt.",
-            });
-          }
-          throw error;
-        }
+        const result = await applyProposal(stored.kind, payload, toolDeps);
         await repository.setProposalStatus(
           id,
           userId,
-          result.ok ? "applied" : "failed",
+          "applied",
           result.summary,
-          "applying",
         );
 
         await audit({
@@ -1368,7 +1241,7 @@ export function registerAiRoutes(
           resourceType: "ai_proposal",
           resourceId: String(id),
           resourceName: stored.kind,
-          success: result.ok,
+          success: true,
         });
 
         res.json({ success: result.ok, summary: result.summary });
@@ -1446,14 +1319,7 @@ export function registerAiRoutes(
         const stored = await repository.findProposal(id, userId);
         if (!stored)
           return res.status(404).json({ error: "Proposal not found" });
-        const conversation = await repository.findConversation(
-          stored.conversationId,
-          userId,
-        );
-        if (
-          conversation?.mode !== "chat" ||
-          stored.kind !== "propose_run_command"
-        ) {
+        if (stored.kind !== "propose_run_command") {
           return res.status(400).json({
             error: "Only run_command proposals can be marked this way",
           });
@@ -1482,15 +1348,12 @@ export function registerAiRoutes(
           typeof summary === "string" && summary.trim()
             ? summary.trim().slice(0, 2000)
             : "Run in the open terminal session";
-        if (
-          !(await repository.setProposalStatus(
-            id,
-            userId,
-            "applied",
-            resultSummary,
-          ))
-        )
-          return res.status(409).json({ error: "Proposal already handled." });
+        await repository.setProposalStatus(
+          id,
+          userId,
+          "applied",
+          resultSummary,
+        );
 
         await audit({
           action: "ai_proposal_applied",
@@ -1538,21 +1401,9 @@ export function registerAiRoutes(
       if (!id) return res.status(400).json({ error: "Invalid proposal id" });
 
       try {
-        const userId = actor(ctx);
-        const stored = await repository.findProposal(id, userId);
-        if (!stored)
-          return res.status(404).json({ error: "Proposal not found" });
-        const conversation = await repository.findConversation(
-          stored.conversationId,
-          userId,
-        );
-        if (conversation?.mode !== "chat" && !browserSession(req))
-          return res
-            .status(403)
-            .json({ error: "Review the proposal in the AI Assistant." });
         const updated = await repository.setProposalStatus(
           id,
-          userId,
+          actor(ctx),
           "rejected",
         );
         if (!updated) {

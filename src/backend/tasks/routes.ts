@@ -177,8 +177,7 @@ export function registerTaskRoutes(
       if (body.providerId === null) next.providerId = null;
       else {
         const id = parseId(body.providerId);
-        const provider = id && (await deps.repository.findProvider(id, userId));
-        if (!provider || provider.providerType === "chatgpt") {
+        if (!id || !(await deps.repository.findProvider(id, userId))) {
           return res.status(404).json({ error: "Provider not found" });
         }
         next.providerId = id;

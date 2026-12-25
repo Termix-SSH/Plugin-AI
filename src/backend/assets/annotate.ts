@@ -487,9 +487,7 @@ export function createAnnotationService(deps: AnnotationDeps) {
       const userId = await deps.collector();
       if (!userId) return [];
       return (await deps.repository.listProviders(userId))
-        .filter(
-          (provider) => provider.enabled && provider.providerType !== "chatgpt",
-        )
+        .filter((provider) => provider.enabled)
         .map(({ id, label, defaultModel }) => ({ id, label, defaultModel }));
     },
 

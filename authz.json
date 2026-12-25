@@ -389,24 +389,6 @@
         "id": "ai.zones"
       }
     },
-    "GET /plugin-api/ai/chatgpt/helper": {
-      "access": "user",
-      "permission": "ai.manage_providers"
-    },
-    "POST /plugin-api/ai/chatgpt/relay": {
-      "access": "public",
-      "allowed": "any",
-      "note": "Needs an unexpired single-use pairing ticket."
-    },
-    "POST /plugin-api/ai/providers/:id/chatgpt": {
-      "access": "user",
-      "permission": "ai.manage_providers",
-      "resource": { "kind": "own", "fixture": "ai.providers" },
-      "params": { "id": "ai.providers" },
-      "body": { "action": "status" },
-      "allowed": "any",
-      "note": "Needs a browser session and a local ChatGPT provider."
-    },
     "POST /plugin-api/ai/chat/stream": {
       "access": "user",
       "permission": "ai.use"

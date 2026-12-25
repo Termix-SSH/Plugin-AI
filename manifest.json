@@ -1,7 +1,7 @@
 {
   "id": "ai",
   "name": "AI Assistant",
-  "version": "1.4.6",
+  "version": "1.4.7",
   "description": "An AI assistant that reads your setup and proposes changes for you to approve.",
   "author": {
     "name": "Termix"
@@ -17,7 +17,7 @@
     "Proposes changes instead of making them, and nothing runs until you approve it",
     "Can run safe read-only commands like df and uptime if you allow it",
     "Ask about a host right from its terminal",
-    "Works with Ollama, Anthropic, OpenAI, ChatGPT plan (interactive preview), Google Gemini and any OpenAI compatible endpoint",
+    "Works with Ollama, Anthropic, OpenAI, Google Gemini and any OpenAI compatible endpoint",
     "Run Pi, OpenCode, Claude Code or Codex as a coding agent on an SSH host, using your own provider",
     "One AI assistant, floating on every page or full screen in the AI tab, that manages Termix as you through the bundled Termix CLI and opens views for you",
     "With the ai.ops.use permission, it also runs shell commands across the hosts, folders, tags or fleets you select",
@@ -27,7 +27,7 @@
     "The assistant in the panel bar beside any SSH terminal"
   ],
   "engine": {
-    "termix": ">=26.12.0",
+    "termix": ">=26.11.2-0",
     "api": "^2.0.0"
   },
   "capabilities": [

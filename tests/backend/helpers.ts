@@ -50,7 +50,6 @@ export interface TestServer {
 export async function startServer(
   options: {
     permissions?: string[];
-    dataDir?: string;
     services?: Record<string, object>;
     fetch?: (url: string, init?: unknown) => Promise<Response>;
     sshClient?: unknown;
@@ -69,7 +68,6 @@ export async function startServer(
   let router: Router | null = null;
   const mock = createMockCtx({
     sandbox: true,
-    dataDir: options.dataDir,
     pluginId: manifest.id,
     manifest,
     capabilities: manifest.capabilities,
@@ -117,7 +115,7 @@ export async function startServer(
   app.use((req, res, next) => router!(req, res, next));
 
   const server = http.createServer(app);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
   const { port } = server.address() as AddressInfo;
 
   return {

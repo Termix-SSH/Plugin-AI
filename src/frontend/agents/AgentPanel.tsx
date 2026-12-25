@@ -71,9 +71,7 @@ export function AgentPanel({ host, sshHost }: TabProps) {
   const [search, setSearch] = useState("");
   const [view, setView] = useState<"active" | "archived">("active");
   const loadProviders = useCallback(async () => {
-    const list = (await getAiProviders()).filter(
-      (x) => x.enabled && x.providerType !== "chatgpt",
-    );
+    const list = (await getAiProviders()).filter((x) => x.enabled);
     setProviders(list);
     // Drop a choice whose provider was removed or turned off.
     setDraft((d) =>

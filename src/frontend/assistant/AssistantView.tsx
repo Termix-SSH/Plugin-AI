@@ -19,7 +19,7 @@ import { TargetSelector } from "../ops/TargetSelector";
 import { fleetGroups, toTargetHosts } from "../ops/targets";
 import { AssistantChat } from "./AssistantChat";
 import { shortcutLabel } from "./hotkey";
-import { assistant, useAssistant, usesPlan } from "./store";
+import { assistant, useAssistant } from "./store";
 
 /**
  * The AI tab: the assistant full screen. The same conversation as the
@@ -55,8 +55,7 @@ function useAssetsAllowed(): boolean {
 export function AssistantView(_props: TabProps) {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
-  const state = useAssistant();
-  const { targets, fleets, hostShell } = state;
+  const { targets, fleets, hostShell } = useAssistant();
   const { hosts: allHosts } = useHosts();
   const hosts = useMemo(() => toTargetHosts(allHosts), [allHosts]);
   const selected = useMemo(() => new Set(targets), [targets]);
@@ -128,7 +127,7 @@ export function AssistantView(_props: TabProps) {
           <div
             className={`flex min-h-0 flex-1 ${isMobile ? "flex-col" : "flex-row"}`}
           >
-            {hostShell && !usesPlan(state) && (
+            {hostShell && (
               <TargetSelector
                 hosts={hosts}
                 fleets={fleets ? fleetGroups(fleets, hosts) : null}

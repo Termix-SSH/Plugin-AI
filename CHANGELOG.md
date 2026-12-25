@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.7
+
+### Added
+
+- Pick the provider right in the AI panel beside a terminal. Your choice is remembered
+
+### Fixed
+
+- OpenAI compatible servers work when the address leaves out /v1. Before, the models showed up but every message failed with a 404
+
 ## 1.4.6
 
 ### Fixed

@@ -24,18 +24,13 @@ export async function registerProviderSync(
       update: "ai.manage_providers",
       delete: "ai.manage_providers",
     },
-    shouldSync: (row) => row.providerType !== "chatgpt",
     serialize: async (row) => {
-      if (row.providerType === "chatgpt")
-        throw new Error("ChatGPT registrations are local");
       const apiKey = await ctx.asUser(String(row.userId), () =>
         ctx.secrets.get(providerSecretKey(Number(row.id))),
       );
       return { ...row, apiKey, apiKeyPrefix: apiKeyPrefix(apiKey) };
     },
     deserialize: async (row) => {
-      if (row.providerType === "chatgpt")
-        throw new Error("ChatGPT registrations are local");
       const apiKey = keyFromWire(row);
       const { apiKey: _key, ...fields } = row;
       return { ...fields, apiKeyPrefix: apiKeyPrefix(apiKey) };
@@ -47,8 +42,6 @@ export async function registerProviderSync(
       );
     },
     remove: async (row, userId) => {
-      if (row.providerType === "chatgpt")
-        throw new Error("ChatGPT registrations are local");
       await ctx.asUser(userId, () =>
         repo.deleteProvider(Number(row.id), userId),
       );

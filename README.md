@@ -20,8 +20,6 @@
 
 AI Assistant is one assistant, floating on every page or full screen in the AI tab, that manages Termix as you through the bundled Termix CLI. Beside a terminal it reads your setup and proposes changes for you to approve. It can also run coding agents on your SSH hosts.
 
-For an eligible subscription, see [ChatGPT plan setup and testing](docs/chatgpt.md). The preview is available in the interactive AI Assistant and uses approval cards for changes.
-
 Read the [docs](https://docs.termix.site/plugins/ai) to set it up and use it.
 
 <br />
@@ -32,7 +30,7 @@ Read the [docs](https://docs.termix.site/plugins/ai) to set it up and use it.
 - Proposes changes instead of making them, and nothing runs until you approve it
 - Can run safe read-only commands like `df` and `uptime` if you allow it
 - Ask about a host right from its terminal
-- Works with Ollama, Anthropic, OpenAI, ChatGPT plan (interactive preview), Google Gemini and any OpenAI compatible endpoint
+- Works with Ollama, Anthropic, OpenAI, Google Gemini and any OpenAI compatible endpoint
 - Run Pi, OpenCode, Claude Code or Codex as a coding agent on an SSH host, using your own provider
 - One AI assistant, floating on every page (Ctrl+J) or full screen in the AI tab, that manages Termix as you through the bundled Termix CLI and opens views for you
 - With the `ai.ops.use` permission, it also runs shell commands across the hosts, folders, tags or fleets you select
