@@ -205,6 +205,10 @@ describe(`${manifest.id} activate`, () => {
       expect(rendered!.registered.slot("shell.overlay")).toHaveLength(1),
     );
     Element.prototype.scrollTo = vi.fn();
+    // jsdom only captures a pointer it knows, and these events have none.
+    vi.spyOn(Element.prototype, "setPointerCapture").mockImplementation(
+      () => {},
+    );
     const overlay = rendered.renderSlot("shell.overlay");
     assistant.setOpen(true);
     const dialog = await within(overlay).findByRole("dialog", {
