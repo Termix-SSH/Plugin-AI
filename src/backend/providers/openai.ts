@@ -23,6 +23,29 @@ function baseFor(config: ProviderConfig): string {
   throw new AiProviderError("This provider needs a base URL");
 }
 
+/**
+ * OpenAI compatible servers answer under /v1, which is easy to leave out of
+ * the address. Some still list their models without it, so the provider looks
+ * fine until the first message. A bare address that answers 404 is asked again
+ * under /v1; when that is a 404 too, the first answer counts.
+ */
+async function fetchFromBase(
+  config: ProviderConfig,
+  path: string,
+  init: RequestInit,
+): Promise<Response> {
+  const base = baseFor(config);
+  const response = await config.fetch(joinUrl(base, path), init);
+  if (response.status !== 404 || new URL(base).pathname !== "/") {
+    return response;
+  }
+  const underV1 = await config.fetch(joinUrl(base, `v1/${path}`), init);
+  const [answer, unused] =
+    underV1.status === 404 ? [response, underV1] : [underV1, response];
+  await unused.body?.cancel().catch(() => {});
+  return answer;
+}
+
 function toOpenAiMessages(request: ChatRequest): unknown[] {
   const messages: unknown[] = [{ role: "system", content: request.system }];
 
@@ -78,8 +101,6 @@ export const openAiAdapter: ProviderAdapter = {
     config: ProviderConfig,
     request: ChatRequest,
   ): AsyncIterable<ChatChunk> {
-    const url = joinUrl(baseFor(config), "chat/completions");
-
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
@@ -146,7 +167,7 @@ export const openAiAdapter: ProviderAdapter = {
         : {}),
     };
     const post = (payload: object) =>
-      config.fetch(url, {
+      fetchFromBase(config, "chat/completions", {
         method: "POST",
         headers,
         signal: request.signal,
@@ -309,7 +330,7 @@ async function fetchModels(config: ProviderConfig): Promise<any[]> {
   const headers: Record<string, string> = {};
   if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
 
-  const response = await config.fetch(joinUrl(baseFor(config), "models"), {
+  const response = await fetchFromBase(config, "models", {
     method: "GET",
     headers,
   });

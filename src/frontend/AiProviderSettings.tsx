@@ -931,7 +931,11 @@ export function AiProviderSettings({
                 id="ai-provider-base-url"
                 value={baseUrl}
                 onChange={(event) => setBaseUrl(event.target.value)}
-                placeholder="http://localhost:11434"
+                placeholder={
+                  providerType === "openai_compatible"
+                    ? "http://localhost:11434/v1"
+                    : "http://localhost:11434"
+                }
               />
               <p className="text-[11px] leading-snug text-muted-foreground">
                 {t("ai.privateEndpointHint")}
