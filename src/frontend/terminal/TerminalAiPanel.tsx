@@ -5,9 +5,19 @@ import {
   useRef,
   useState,
 } from "react";
-import { useTranslation } from "@termix-ssh/plugin-sdk/frontend";
+import {
+  useCurrentUser,
+  useTranslation,
+} from "@termix-ssh/plugin-sdk/frontend";
 import { Bot, GripVertical, Loader2, Send, Square, X } from "lucide-react";
-import { Button } from "@termix-ssh/plugin-sdk/ui";
+import {
+  Button,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@termix-ssh/plugin-sdk/ui";
 import {
   AI_PROVIDERS_CHANGED_EVENT,
   getAiProviders,
@@ -61,7 +71,22 @@ export function TerminalAiPanel({
   const { state, send, stop } = useAiStream();
 
   const [providers, setProviders] = useState<AiProvider[]>([]);
-  const [providerId, setProviderId] = useState<number | null>(null);
+  const user = useCurrentUser();
+  const providerKey = `termix-ai:terminal-provider:${user?.userId ?? "anonymous"}`;
+  const [preferredId, setPreferredId] = useState<number | null>(null);
+  const providerId = providers.some((p) => p.id === preferredId)
+    ? preferredId
+    : (providers[0]?.id ?? null);
+
+  function chooseProvider(value: string) {
+    setPreferredId(Number(value));
+    try {
+      localStorage.setItem(providerKey, value);
+    } catch {
+      // Keep the selection for this panel when storage is unavailable.
+    }
+  }
+
   const [loading, setLoading] = useState(true);
   const [input, setInput] = useState("");
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -158,31 +183,27 @@ export function TerminalAiPanel({
   };
 
   useEffect(() => {
-    let cancelled = false;
-    const load = () =>
-      getAiProviders()
-        .then((list) => {
-          if (cancelled) return;
-          setProviders(list);
-          setProviderId((current) =>
-            current && list.some((entry) => entry.id === current)
-              ? current
-              : (list[0]?.id ?? null),
-          );
-        })
-        .catch(() => {
-          if (!cancelled) setProviders([]);
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
+    setProviders([]);
+    try {
+      setPreferredId(Number(localStorage.getItem(providerKey)) || null);
+    } catch {
+      setPreferredId(null);
+    }
+    let generation = 0;
+    async function load() {
+      const current = ++generation;
+      const list = await getAiProviders().catch(() => []);
+      if (current !== generation) return;
+      setProviders(list.filter((provider) => provider.enabled));
+      setLoading(false);
+    }
     void load();
     window.addEventListener(AI_PROVIDERS_CHANGED_EVENT, load);
     return () => {
-      cancelled = true;
+      generation++;
       window.removeEventListener(AI_PROVIDERS_CHANGED_EVENT, load);
     };
-  }, []);
+  }, [providerKey]);
 
   useEffect(() => {
     window.requestAnimationFrame(() => textareaRef.current?.focus());
@@ -364,6 +385,27 @@ export function TerminalAiPanel({
       </div>
 
       <div className="flex flex-col gap-2 border-t border-border p-3">
+        {providers.length > 0 && (
+          <Select
+            value={String(providerId)}
+            onValueChange={chooseProvider}
+            disabled={state.streaming}
+          >
+            <SelectTrigger
+              aria-label={t("ai.selectProvider")}
+              className="h-7 w-full min-w-0 rounded-none text-xs"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {providers.map((provider) => (
+                <SelectItem key={provider.id} value={String(provider.id)}>
+                  {provider.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         <textarea
           ref={textareaRef}
           value={input}
